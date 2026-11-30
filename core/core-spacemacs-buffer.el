@@ -1578,11 +1578,11 @@ can be adjusted with the variable:
 (defun spacemacs-buffer//startup-hook ()
   "Code executed when Emacs has finished loading."
   (with-current-buffer (get-buffer spacemacs-buffer-name)
+    (dolist (msg (spacemacs//check-obsolete-variables))
+      (spacemacs-buffer/error "%s" msg))
     (when dotspacemacs-startup-lists
       (spacemacs-buffer/insert-startup-lists))
     (spacemacs-buffer//insert-footer)
-    (when-let* ((obsolete-vars (spacemacs//check-obsolete-variables)))
-      (mapcan #'spacemacs-buffer/error obsolete-vars))
     (if configuration-layer-error-count
         (progn
           (spacemacs-buffer-mode)
