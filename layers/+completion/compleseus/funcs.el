@@ -314,13 +314,16 @@ This function mimics the Helm action menu.  ARG is passed to `embark-act'."
     (embark-act arg)))
 
 (defun spacemacs/minibuffer-default-add-function ()
-  "See `minibuffer-default-add-function'"
-  (with-selected-window (minibuffer-selected-window)
-    (delete-dups
-     (delq nil
-           (list (thing-at-point 'symbol)
-                 (thing-at-point 'list)
-                 (thing-at-point-url-at-point))))))
+  "Add the symbol, list and URL at point to `minibuffer-default'.
+See `minibuffer-default-add-function'."
+  (let ((defaults (ensure-list minibuffer-default)))
+    (with-selected-window (minibuffer-selected-window)
+      (delete-dups
+       (delq nil
+             (append defaults
+                     (list (thing-at-point 'symbol)
+                           (thing-at-point 'list)
+                           (thing-at-point-url-at-point))))))))
 
 (defun spacemacs/consult-jump-in-buffer ()
   "Jump in buffer with `consult-imenu' or `consult-org-heading' if in org-mode"
