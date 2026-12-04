@@ -31,13 +31,15 @@ diagnostics.
 
 * Install
 ** Layer
-This layer requires the =lsp= layer.  To use it, add both =harper= and =lsp= to
-your =dotspacemacs-configuration-layers= list in your =~/.spacemacs= file.
+To use this layer, add =harper= to your
+=dotspacemacs-configuration-layers= list in your =~/.spacemacs= file.
 
 #+BEGIN_SRC elisp
   (setq-default dotspacemacs-configuration-layers
-                '((lsp) (harper)))
+                '(harper))
 #+END_SRC
+
+This will also automatically enable the =lsp= layer.
 
 ** Harper binary
 Install the Harper language server and make sure =harper-ls= is on your
@@ -46,8 +48,8 @@ not on your =PATH=, specify its location via a layer variable.
 
 #+BEGIN_SRC elisp
   (setq-default dotspacemacs-configuration-layers
-                '((lsp) (harper :variables
-                                harper-ls-bin "~/.local/bin/harper")))
+                '((harper :variables
+                          harper-ls-bin "~/.local/bin/harper")))
 #+END_SRC
 
 * Configuration
@@ -56,11 +58,11 @@ set of major modes it activates in.
 
 #+BEGIN_SRC elisp
   (setq-default dotspacemacs-configuration-layers
-                '((lsp) (harper :variables
-                                harper-ls-bin "~/bin/harper"
-                                harper-ls-args '("--stdio")
-                                harper-ls-enabled-modes '(c-mode c++-mode
-                                                             c-ts-mode c++-ts-mode))))
+                '((harper :variables
+                          harper-ls-bin "~/bin/harper"
+                          harper-ls-args '("--stdio")
+                          harper-ls-enabled-modes '(c-mode c++-mode
+                                                           c-ts-mode c++-ts-mode))))
 #+END_SRC
 
 * Usage
@@ -71,9 +73,8 @@ are underlined, and compiler errors/warnings from =clangd= are shown as usual.
 Use the toggle command to enable/disable Harper for the current buffer.
 
 * Requirements
-1. The =lsp= layer enabled in your dotfile.
-2. The =harper-ls= binary installed on your system (see the Harper GitHub page).
-3. A primary LSP server for the buffer (e.g. =clangd= for C/C++) provided by
+1. The =harper-ls= binary installed on your system (see the Harper GitHub page).
+2. A primary LSP server for the buffer (e.g. =clangd= for C/C++) provided by
    the corresponding language layer.
 
 * Key bindings
