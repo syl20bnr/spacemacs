@@ -8,10 +8,10 @@
   - [[#rcirc][RCIRC]]
   - [[#slack][Slack]]
 - [[#checkers][Checkers]]
+  - [[#harper][Harper]]
   - [[#languagetool][LanguageTool]]
   - [[#spell-checking][Spell Checking]]
   - [[#syntax-checking][Syntax Checking]]
-  - [[#harper][Harper]]
 - [[#completion][Completion]]
   - [[#auto-completion][Auto-completion]]
   - [[#compleseus][Compleseus]]
@@ -346,6 +346,24 @@ Features:
 - Notifications with [[https://github.com/jwiegley/alert][alert.el]]
 
 * Checkers
+** Harper
+[[file:+checkers/harper/README.org][+checkers/harper/README.org]]
+
+This layer provides grammar and spell checking using [[https://github.com/Automattic/harper][Harper]], an offline,
+privacy-first grammar checker written in Rust. It integrates with =lsp-mode= as
+an *add-on* language server so that =harper-ls= runs in the same buffer as the
+primary language server (e.g. =clangd= for C/C++), giving IDE-like grammar and
+spelling diagnostics for comments and prose alongside the compiler's own
+diagnostics.
+
+Features:
+- Fast, on-device grammar and spell checking without network calls.
+- Runs =harper-ls= in the same buffer as the primary LSP server (e.g. =clangd=)
+  thanks to lsp-mode's add-on client support.
+- Rich diagnostics via lsp-mode (surfaced through flycheck or flymake), aggregated from all attached servers.
+- Simple toggle to enable/disable Harper per major mode.
+- Customizable binary path and arguments.
+
 ** LanguageTool
 [[file:+checkers/languagetool/README.org][+checkers/languagetool/README.org]]
 
@@ -374,18 +392,6 @@ This layer adds on-the-fly syntax checking to all supported language layers.
 Features:
 - Automatic syntax checking with [[http://www.flycheck.org/][Flycheck]] for various language layers.
 - Shows syntax error in pop-up window via [[https://github.com/flycheck/flycheck-pos-tip][flycheck-pos-tip]].
-
-** Harper
-[[file:+checkers/harper/README.org][+checkers/harper/README.org]]
-
-Features:
-- Offline grammar and spell checking via Harper's Rust based language server.
-- Runs =harper-ls= alongside the primary LSP server (e.g. =clangd=) in the same
-  buffer via lsp-mode's add-on client support.
-- Aggregate grammar/spelling and compiler diagnostics in a single buffer.
-- Toggle Harper for the current buffer with `SPC S h`.
-- Customizable binary path and arguments via `harper-ls-bin` and
-  `harper-ls-args` layer variables.
 
 * Completion
 ** Auto-completion
