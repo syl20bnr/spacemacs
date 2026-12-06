@@ -53,7 +53,7 @@ import os.path
 import re
 import ycm_core
 
-# From pyhon 3 on, zip is already a generator and there is no izip in
+# From python 3 on, zip is already a generator and there is no izip in
 # itertools.
 try:
     from itertools import izip as zip
