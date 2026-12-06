@@ -15,7 +15,7 @@
 
 * Description
 This layer provides grammar and spell checking using [[https://github.com/Automattic/harper][Harper]], an offline,
-privacy-first grammar checker written in Rust.  It integrates with =lsp-mode= as
+privacy-first grammar checker written in Rust. It integrates with =lsp-mode= as
 an *add-on* language server so that =harper-ls= runs in the same buffer as the
 primary language server (e.g. =clangd= for C/C++), giving IDE-like grammar and
 spelling diagnostics for comments and prose alongside the compiler's own
@@ -43,7 +43,7 @@ This will also automatically enable the =lsp= layer.
 
 ** Harper binary
 Install the Harper language server and make sure =harper-ls= is on your
-=$PATH= (e.g. via =brew install harper= or =cargo install harper-ls=).  If it is
+=$PATH= (e.g. via =brew install harper= or =cargo install harper-ls=). If it is
 not on your =PATH=, specify its location via a layer variable.
 
 #+BEGIN_SRC elisp
@@ -68,7 +68,7 @@ set of major modes it activates in.
 * Usage
 Once a file is opened in one of the modes listed in =harper-ls-enabled-modes=,
 the primary language server (e.g. =clangd=) is started by the language layer and
-=harper-ls= is automatically launched alongside it.  Grammar and spelling issues
+=harper-ls= is automatically launched alongside it. Grammar and spelling issues
 are underlined, and compiler errors/warnings from =clangd= are shown as usual.
 Use the toggle command to enable/disable Harper for the current buffer.
 
@@ -78,6 +78,7 @@ Use the toggle command to enable/disable Harper for the current buffer.
    the corresponding language layer.
 
 * Key bindings
+
 | Key binding | Description                          |
 |-------------+--------------------------------------|
 | ~SPC S h~   | Toggle Harper for the current buffer |
