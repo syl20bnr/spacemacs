@@ -1093,25 +1093,6 @@ Configures only the minimal packages for core Spacemacs functionality.
 
 ;;; Spacemacs custom frame title format specifiers
 
-(when (version< emacs-version "31.0.90")
-  (define-advice format-spec
-      (:around (f format specification &rest rest)
-               spacemacs-backport-046db640)
-    "Backport of 046db640 as advice.
-
-That Emacs commit fixes `format-spec' to run the specifier functions in
-the correct (outer) buffer."
-    (let* ((orig-buffer (current-buffer))
-           (specification
-            (mapcar (lambda (pair)
-                      (if (functionp (cdr pair))
-                          (let ((f (cdr pair)))
-                            (cons (car pair)
-                                  (lambda () (with-current-buffer orig-buffer (funcall f)))))
-                        pair))
-                    specification)))
-      (apply f format specification rest))))
-
 (defun spacemacs//escape-verbatim-for-title (string)
   (string-replace "%" "%%" string))
 
