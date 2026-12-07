@@ -302,9 +302,8 @@ can be a symbol or a list with additional properties like '(all-the-icons
   "Default format string for a frame title bar, using the
 original format spec, and additional customizations.
 
-If nil then Spacemacs uses default `frame-title-format' instead of
-calculating the frame title by `spacemacs/title-prepare' all the time.
-This can help to avoid performance issues."
+See `spacemacs/title-prepare' for the supported %-constructs.  If nil
+then Spacemacs uses the default `frame-title-format'."
   '(choice (const nil) string)
   'spacemacs-dotspacemacs-init)
 
@@ -1138,34 +1137,56 @@ Cached in a buffer-local variable."
                                (buffer-name))))))
 
 (defvar spacemacs--title-format-spec
-  `((?a . ,#'spacemacs//buffer-abbreviated-filename)
-    (?t . ,#'spacemacs//buffer-project-name)
-    (?S . ,(lambda () (spacemacs//escape-verbatim-for-title (system-name))))
-    (?I . ,(spacemacs//escape-verbatim-for-title invocation-name))
-    (?U . ,(spacemacs//escape-verbatim-for-title user-login-name)))
-  "Format specifiers for `dotspacemacs-frame-title-format'.")
+  '((?a . (:eval (spacemacs//buffer-abbreviated-filename)))
+    (?t . (:eval (spacemacs//buffer-project-name)))
+    (?S . (:eval (spacemacs//escape-verbatim-for-title (system-name))))
+    ;; A symbol (variable) whose value is a string does not need escaping.
+    (?I . invocation-name)
+    (?U . user-login-name))
+  "Mode line constructs for the Spacemacs-specific title %-constructs.")
 
 (defun spacemacs/title-prepare (title-format)
-  "A string is printed verbatim except for %-constructs.
+  "Convert TITLE-FORMAT into a mode line construct.
 
-TITLE-FORMAT may contain all of the %-constructs valid for
-`frame-title-format', as well as the following:
+The result is suitable as a value for `frame-title-format' or
+`icon-title-format'.  TITLE-FORMAT is a string which is printed
+verbatim except for %-constructs.  It may contain all of the
+%-constructs valid for `frame-title-format', as well as the following:
 
   %a -- prints the `abbreviated-file-name', or `buffer-name'
   %t -- prints `projectile-project-name'
   %I -- prints `invocation-name'
   %S -- prints `system-name'
   %U -- prints `user-login-name'"
-  (format-spec title-format spacemacs--title-format-spec t))
+  (with-temp-buffer
+    (insert title-format)
+    (goto-char (point-min))
+    (let ((elements nil))
+      ;; Turn the format string into runs of (a) non-Spacemacs-specific format
+      ;; string and (b) Spacemacs-specific format string.  Each (a) is passed
+      ;; through to `frame-title-format'/`icon-title-format' directly.  Each (b)
+      ;; is looked up in `spacemacs--title-format-spec' and substituted with a
+      ;; standard mode line construct equivalent.  Both kinds of elements are
+      ;; then interpreted by the redisplay machinery as usual.
+      (while (re-search-forward "%\\(.\\)" nil t)
+        (when-let* ((construct (cdr (assq (char-after (match-beginning 1))
+                                          spacemacs--title-format-spec))))
+          (delete-region (match-beginning 0) (match-end 0))
+          (push (delete-and-extract-region (point-min) (point)) elements)
+          (push construct elements)))
+      (push (buffer-string) elements)
+      ;; Ensure the first element is a string, not a symbol.  Lists beginning
+      ;; with symbols are conditional constructs.
+      (cons "" (nreverse (delete "" elements))))))
 
 (defun spacemacs//set-title-formats-from-dotfile ()
   "Set `frame-title-format' and `icon-title-format' from the dotfile.
 
 See `dotspacemacs-frame-title-format' and `dotspacemacs-icon-title-format'."
   (when dotspacemacs-frame-title-format
-    (setq frame-title-format '((:eval (spacemacs/title-prepare dotspacemacs-frame-title-format))))
+    (setq frame-title-format (spacemacs/title-prepare dotspacemacs-frame-title-format))
     (if dotspacemacs-icon-title-format
-        (setq icon-title-format '((:eval (spacemacs/title-prepare dotspacemacs-icon-title-format))))
+        (setq icon-title-format (spacemacs/title-prepare dotspacemacs-icon-title-format))
       (setq icon-title-format frame-title-format))))
 
 
