@@ -235,11 +235,7 @@ of directories to file basenames."
                (file-directory-p user-lisp-directory))
       (prepare-user-lisp (not user-lisp-auto-scrape))))
   ;; Set frame and icon title formats if specified.
-  (when dotspacemacs-frame-title-format
-    (setq frame-title-format '((:eval (spacemacs/title-prepare dotspacemacs-frame-title-format))))
-    (if dotspacemacs-icon-title-format
-        (setq icon-title-format '((:eval (spacemacs/title-prepare dotspacemacs-icon-title-format))))
-      (setq icon-title-format frame-title-format)))
+  (spacemacs//set-title-formats-from-dotfile)
   ;; Activate load hints if enabled and not already available.
   (when (and dotspacemacs-enable-load-hints (not (boundp 'load-hints)))
     (spacemacs//activate-load-hints))
