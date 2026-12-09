@@ -1561,7 +1561,7 @@ in `package-build-archive-dir'."
               "Unable to find files matching recipe patterns"))
           (when package-build-badge-data
             (package-build--write-badge-image
-             name version package-build-archive-dir)))
+             (concat name "-badge") version package-build-archive-dir)))
       (package-build--cleanup rcp))))
 
 (defun package-build--build-package (rcp files)
