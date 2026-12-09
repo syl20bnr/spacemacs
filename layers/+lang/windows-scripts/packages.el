@@ -50,7 +50,7 @@
        ("t" bat-template "insert minimal template"))
       ("z" windows-scripts/bat-outline "batch file outline")))))
 
-(defun windows-scripts/init-bmx-mode()
+(defun windows-scripts/init-bmx-mode ()
   (use-package bmx-mode
     :commands (bmx-insert-colon-and-complete
                bmx-fixup-labels
@@ -73,10 +73,12 @@
                                             :label "bmx-fixup")))))))
 
 (defun windows-scripts/post-init-company ()
-  (add-hook 'company-completion-finished-hook #'bmx--company-completion-finished-hook)
-  (spacemacs|add-company-backends
-    :backends (bmx--company-label-backend bmx--company-variable-backend company-files company-capf)
-    :modes bat-mode))
+  (when (configuration-layer/package-used-p 'bmx-mode)
+    (with-eval-after-load 'bmx-mode
+      (add-hook 'company-completion-finished-hook #'bmx--company-completion-finished-hook))
+    (spacemacs|add-company-backends
+      :backends (bmx--company-label-backend bmx--company-variable-backend company-files company-capf)
+      :modes bat-mode)))
 
 (defun windows-scripts/post-init-ggtags ()
   (add-hook 'bat-mode-local-vars-hook #'spacemacs/ggtags-mode-enable))
