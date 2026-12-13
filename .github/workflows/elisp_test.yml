@@ -94,10 +94,20 @@ jobs:
       run: |
         curl -L \
         https://github.com/$TESTELPA_REPO/releases/latest/download/elpa.zip \
-        --output /tmp/elpa.zip
+        --output ../elpa.zip
 
-    - name: Unpack elpa mirror
-      run: unzip /tmp/elpa.zip -d ../testelpa_mirror
+    - name: Unpack elpa mirror (UNIX)
+      if: matrix.os != 'windows-latest'
+      run: |
+        unzip ../elpa.zip -d ../testelpa_mirror
+        rm -f ../elpa.zip
+
+    - name: Unpack elpa mirror (Windows)
+      if: matrix.os == 'windows-latest'
+      shell: pwsh
+      run: |
+        Expand-Archive -Path ../elpa.zip -DestinationPath ../testelpa_mirror
+        Remove-Item ../elpa.zip
 
     - name: Dependencies installation for core tests
       run: ${{ env.TEST_SCRIPT }} ${{ env.CORE_TR }} installation
