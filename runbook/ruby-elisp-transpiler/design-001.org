@@ -1,0 +1,108 @@
+#+TITLE: Ruby DSL to Emacs Lisp Transpiler Architecture & Roadmap
+#+AUTHOR: Leslie Huang
+#+DATE: 2026-09-08
+#+STARTUP: showall
+#+TODO: DRAFT(d) READY(r) IN_PROGRESS(i!) BLOCKED(b@) | DONE(D!) CANCELLED(c@)
+
+* READY Ruby DSL to Emacs Lisp Transpiler
+
+** Purpose
+
+Provide a developer-friendly Ruby-like syntax/DSL for writing GNU Emacs extensions,
+transpiling Ruby syntax into executable Emacs constructs without having to hand-author
+nested Elisp parentheses.
+
+This runbook is the single lifecycle, architecture decisions, and task record for the
+feature.
+
+** Repository boundaries
+
+| Area | Responsibility |
+|------+----------------|
+| =~/.emacs.d= | Feature lifecycle runbook (=runbook/ruby-elisp-transpiler/design-001.org=) and Opcode datasheet |
+| =~/.spacemacs.d= | Agent skill (=agents/skills/ruby-elisp-transpiler/=) and procedural runbook (=agents/runbooks/=) |
+| =~/codings/ruby-elisp-transpiler= | Core transpiler implementation (Ruby Gem, Prism parser, AST visitor, CLI, test suite) |
+
+** Architectural decisions
+
+1. *Transpilation strategy: S-expressions first, Bytecode second*
+   - *Phase 1 (Primary Target)*: Transpile Ruby AST to idiomatic Emacs Lisp S-expressions (=.el=)
+     with lexical binding enabled (=;; -*- lexical-binding: t; -*-=).
+     - Rationale: Human-readable output, full source-level debugging via =edebug=,
+       clear error messages, and automatic access to Emacs's built-in byte compiler (=byte-opt.el=)
+       and native compiler (=comp.el= / =gccjit=).
+   - *Phase 2 (Advanced Target)*: Direct bytecode synthesis into compiled closures
+     (=#[args-template byte-string constants-vector max-stack]=) and =.elc= files using
+     =emacs-opcode-datasheet.md=.
+
+2. *Parser selection: Ruby Prism*
+   - Use Ruby core's official parser =Prism= (standard in Ruby 3.3+).
+   - Inherit from =Prism::Visitor= to walk the syntax tree cleanly.
+
+3. *Emacs Lisp Interop & Syntax Mapping*
+   - Method definitions (=def foo(a, b)...end=) map to =(defun foo (a b) ...)=.
+   - Dynamic/global variable access vs lexical stack variables: local variables map to =let*= scopes.
+   - Ruby method calls (=buffer.name= or =point()=) map to Elisp function calls =(buffer-name)= or =(point)=.
+   - Conditionals (=if=, =unless=, =case=) map to =(if ...)=, =(cond ...)=, or =(pcase ...)=.
+   - Blocks/Lambdas map to lexical closures =(lambda (...) ...)=.
+
+** Acceptance criteria
+
+- [X] Transpiler parses a Ruby DSL source file and generates valid, readable S-expressions in =.el= format.
+- [X] Emitted =.el= code passes =emacs -Q --batch -f batch-byte-compile= without warnings or errors.
+- [X] Executed code produces identical behavior between Ruby source logic and Elisp evaluation.
+- [X] Round-trip integration test runs via automated test harness (RSpec + Emacs batch runner).
+
+** Lifecycle record
+
+*** DONE Opcode and VM Architecture Exploration
+- Completed deep dive into Emacs 31.1 =src/bytecode.c= and =lisp/emacs-lisp/bytecomp.el=.
+- Documented full VM stack architecture and instruction encoding in =emacs-opcode-datasheet.md=.
+- Verified opcode execution with =disassemble= and raw closure objects =#[...] =.
+
+*** DONE Phase 1: Transpiler Project Scaffolding
+- Initialized Git repository and gem layout at =~/codings/ruby-elisp-transpiler=.
+- Configured gemspec (=ruby-elisp-transpiler.gemspec=), Bundler Gemfile, and Rakefile with RSpec.
+- Created CLI entrypoint =bin/ruby2elisp=.
+
+*** DONE Phase 2: Core AST Visitor (Prism -> S-Expression)
+- Built OOP S-expression domain model (=Ruby2Elisp::Sexpr=) with =List=, =Atom=, =SymbolNode=, =Literal=, =VectorNode=.
+- Implemented =Ruby2Elisp::Visitor::AstVisitor < Prism::Visitor= translating method definitions, calls, binary operations, lexical variable scoping (=let*=), and lambdas into idiomatic S-expressions.
+
+*** DONE Phase 3: Control Flow & Scoping
+- Implemented =if= and =unless= branching with single-expression and =progn= block handling.
+- Local variable write and read handling wrapped in lexical bindings.
+
+*** DONE Phase 4: Emacs Batch Validation Harness
+- Built RSpec test harness (=spec/spec_helper.rb=) running =emacs -Q --batch -f batch-byte-compile= and batch =--eval=.
+- Verified zero compiler warnings under lexical-binding (=;;; -*- lexical-binding: t; -*-=).
+
+*** READY Phase 5: Standard Elisp Functions Ruby Header Stubs
+- Branch: =elisp-std-functions-stub= in =~/codings/ruby-elisp-transpiler=.
+- Approach: Selected *Option 2* (Ruby method stubs with YARD docstrings) to serve as code hints / declarations for language servers (Solargraph, Ruby LSP, etc.).
+- Scope: Target standard GNU Emacs Lisp functions enumerated via =/usr/local/bin/emacs= (subrs and core preloaded primitives).
+- Exclusions: Explicitly exclude Lisp macros, reader syntax, and user-defined functions; focus exclusively on standard callable functions.
+- Deliverable: Generator script and output stubs under =lib/ruby2elisp/stdlib/=, plus RSpec validation.
+
+*** DRAFT Phase 6: Direct Bytecode & Closure Synthesis
+- Added the initial Protobuf interchange schema and receiver handoff under
+  =.spacemacs.d/agents/skills/ruby-elisp-transpiler/assets/=. It describes the
+  datasheet opcode values and compiled-function fields with a portable subset
+  of constants. Multi-language generators can share this format; the Emacs
+  loader, bytecode validator, and transport remain unimplemented.
+- Implement direct opcode emitter utilizing =emacs-opcode-datasheet.md=.
+- Emit raw byte-code closure objects and =.elc= containers.
+
+**** DONE Protobuf-to-Emacs micro project
+- Project: =~/codings/emacs-bytecode-proto-demo=; see its =README.md= and
+  =HANDOFF.md= for commands, supported subset, and schema provenance.
+- Implemented by Copilot through ACP under root-agent guidance and review.
+- Rust/prost generates and decodes binary artifacts from the supplied schema,
+  validates a limited non-branching instruction subset, and emits a structural
+  =make-byte-code= expression for execution in fresh Emacs 31.1 batch processes.
+- Verified 10 tests, Clippy with warnings denied, return value 42, addition
+  3 + 7 = 10, and temporary-buffer insertion producing hello.
+- Independent coordinator check: a binary encoded by protoc from textproto
+  was decoded by the Rust receiver and returned 73 in Emacs.
+- This is a trusted local prototype, not the full Phase 6 compiler or a
+  general validator, native-module receiver, network transport, or sandbox.

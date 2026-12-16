@@ -1,0 +1,477 @@
+#+TITLE: Emacs native module RPC bridge — implementation handoff
+#+TODO: TODO NEXT | DONE
+#+STARTUP: overview
+
+* NEXT Implement a local protobuf/gRPC bridge to Emacs
+
+This is a reviewable TODO plan for a future AI agent, not an implemented
+service. The user requested this handoff and selected CMake for future work.
+Milestone 1 (scaffold and validate the CMake build) is DONE as of 2026-09-08;
+see its log below. Milestones 2-6 remain open.
+
+** Context and objective
+
+Expose a small gateway into Emacs so an external Ruby, Python, Rust, or other
+program can call Lisp functions and manipulate existing Emacs objects.
+Use protobuf messages and gRPC-generated client/server interfaces. Emacs
+owns buffers, windows, frames, and other Lisp objects; clients hold opaque
+remote handles rather than copies of internal C structs.
+
+The module API is a compact function table. =intern= and =funcall= provide
+access to many Lisp functions without one RPC per editor operation.
+=current-buffer= is a Lisp function called through that gateway, not an
+entry in =emacs_env=. =make_function= registers a local C callback; it
+cannot accept a function pointer from another process.
+
+** Scope and component boundaries
+
+- Coordination and lifecycle: this file in the parent Spacemacs repository.
+- Implementation: =~/.emacs.d/.spacemacs.d/local/extensions/rpc-extension/=
+  (directory named by the user; the plan below used the name emacs-rpc-bridge,
+  which is the module/project name chosen 2026-09-08), inside the
+  =.spacemacs.d= submodule. Keep schema, native module, Elisp adapter, client
+  example, tests, and build instructions together there.
+- Build: CMake, with a C++ native module using the public C module API and
+  protobuf/gRPC C++ libraries. Do not migrate the existing Meson example.
+- Runtime: installed =/usr/local/bin/emacs= and its matching
+  =/usr/local/include/emacs-module.h=. Discover and record versions.
+- Existing protobuf bytecode asset: reference only. It describes compiled
+  function artifacts, not this RPC protocol. Loading those artifacts over
+  RPC is a separate future integration.
+
+This documentation task does not authorize installation into the user's
+running editor, automatic startup, or remote network exposure. Start with
+isolated =emacs -Q= tests. Follow the current session's authorization and
+repository instructions when executing the plan.
+
+** Read these assets first
+
+- =~/.emacs.d/AGENTS.md= and =.spacemacs.d/AGENTS.md=.
+- =.spacemacs.d/agents/README.md= and any new local instructions under the
+  target extension directory.
+- =.spacemacs.d/local/extensions/c-cpp/bootstrap/src/module.c=: small native
+  module example. It binds a function object into a variable; the bridge
+  should deliberately register callable Lisp functions using =fset= or
+  =defalias= instead.
+- =.spacemacs.d/local/lisp/user-custom-functions.el=:
+  =custom/load-dynamic-module= shows the existing loading convention.
+- =.spacemacs.d/agents/skills/ruby-elisp-transpiler/assets/emacs-bytecode.proto=
+  and =handoff.org=: related bytecode interchange work.
+
+Read the installed module header and relevant Emacs documentation before
+implementing environment lifetimes, nonlocal exits, or threading. If reading
+an Emacs source checkout, obey its local analysis-only contribution policy.
+Do not edit upstream Spacemacs core files or its =README.md=.
+
+** Architecture and execution model
+
+External client -> local gRPC endpoint -> bounded request queue -> Elisp
+timer calls native drain function -> live emacs_env -> Lisp function.
+Results travel back through a completion queue to the waiting RPC worker.
+
+For the first milestone, use a Unix-domain socket in a private per-user
+runtime directory. Keep the socket directory owner-only. Do not listen on
+an externally reachable TCP address. This API grants editor-level authority
+to clients that can connect; it is not a sandbox for untrusted code.
+
+Network workers decode messages and wait for completions. They must never
+call the Emacs API, dereference Lisp handles, or retain =emacs_env *= for
+later use. The Elisp timer invokes a registered native function on Emacs's
+main thread with a fresh valid environment. Start with polling; an event
+wakeup mechanism can follow after correctness is established.
+
+Bound both queue length and work drained per tick. Do not hold queue locks
+while calling Lisp. A long-running Lisp call can still block Emacs: RPC
+does not make arbitrary Lisp execution parallel or preemptible.
+
+Backpressure decision (2026-09-08): when the request queue is full, server
+handlers WAIT for a free slot (blocking backpressure) instead of failing
+fast. A full queue means Emacs is behind; the client's own deadline is the
+escape hatch, and backpressure naturally propagates up to channel/socket
+buffers. This bounds in-flight memory by max concurrent handlers, not by
+queue depth alone. =stop()= must broadcast/wake handlers blocked on a full
+queue (and on completions) before joining them.
+
+Runtime knobs (2026-09-08, decided; defaults set by the user):
+- Queue depth =100 (defcustom =emacs-rpc-bridge-queue-depth=).
+- Drain timer period =0.1 s/100 ms (defcustom =emacs-rpc-bridge-timer-period=).
+  Interval is fixed at timer creation, so the defcustom needs a =:set= hook
+  that cancels/recreates the timer while the bridge is running.
+- Max work per drain tick =20 requests (defcustom
+  =emacs-rpc-bridge-max-drain-per-tick=): bounds the longest single stall of
+  the editor to one tick's slice; remaining requests wait for the next tick.
+  Sustained throughput ceiling ~200 calls/s; the queue absorbs bursts above
+  that and wait-backpressure pushes the excess to clients.
+- Queue depth and the per-tick bound are fixed at =native-start= time (the
+  C++ side sizes its queue/tick budget once); changing them mid-session
+  takes effect after stop/start.
+
+** DONE 1. Scaffold and validate the CMake build
+
+Suggested layout:
+#+begin_example
+emacs-rpc-bridge/
+  CMakeLists.txt
+  CMakePresets.json
+  README.org
+  proto/emacs_rpc.proto
+  src/module.cpp
+  src/server.cpp
+  src/dispatch.cpp
+  src/handles.cpp
+  lisp/emacs-rpc-bridge.el
+  examples/python/client.py
+  tests/
+#+end_example
+
+- Use an out-of-source build and CMake =MODULE= target. Export
+  =emacs_module_init= and =plugin_is_GPL_compatible= with C linkage.
+- Discover =emacs-module.h= through a configurable include path. Check
+  runtime/environment structure sizes before using required API members.
+- Use imported protobuf/gRPC CMake targets and build-time code generation
+  with =protoc= and =grpc_cpp_plugin=. Record compatible tool versions.
+- Do not silently download dependencies at configure time. Document system
+  packages or an explicit reproducible dependency setup.
+- Load the resulting module by absolute path in a fresh Emacs first; defer
+  user configuration changes. Provide configurable installation paths later.
+
+*** Log (2026-09-08): scaffold generated, renamed, validated
+
+- Generated from =lesliebinbin/mise-blueprints= ref =emacs-ext/v0.0.1= with
+  =copier copy --defaults= into =rpc-extension/=. Copier answers preserved in
+  =.copier-answers.yml= (=module_name: emacs-rpc-bridge=).
+- Renamed from the template default =my-emacs-module= to =emacs-rpc-bridge=
+  (user decision): CMake project + target, =libemacs-rpc-bridge.so=, Lisp
+  symbol prefix =emacs-rpc-bridge-=, README, mise check eval, install dir.
+- =src/module.cc= moved to =src/module.cpp= and =add_library(...)= switched
+  from SHARED to MODULE, matching the file names and MODULE-target wording
+  of this plan. CMake sources list only =src/module.cpp=.
+- Tool versions recorded: CMake 4.2.3, GCC 15.2.0 (C++20), mise 2026.9.0,
+  Emacs 31.1 at =/usr/local/bin/emacs=; matching
+  =/usr/local/include/emacs-module.h= present (header built 2026-08-24).
+- Validation: =mise build= then =mise check= pass; check loads
+  =build/libemacs-rpc-bridge.so= via =module-load= under =emacs -Q --batch=
+  and calls =emacs-rpc-bridge-hello= successfully. No user configuration
+  touched.
+- Created but NOT yet compiled or CMake-listed (placeholders for later
+  milestones): =proto/emacs_rpc.proto= (draft wire contract feeding TODO 2;
+  no protobuf/gRPC dependency added), =src/server.cpp=, =src/dispatch.cpp=,
+  =src/handles.cpp= (constraint-annotated skeletons for TODO 3).
+- Open follow-up: install protobuf + gRPC C++ toolchain (ask the user first;
+  no silent downloads) before TODO 2 bindings can be generated.
+
+** TODO 2. Define the protocol contract
+
+Use a separate versioned package, for example =emacs.rpc.v1=. First define
+the exact wire contract and examples; then generate bindings.
+
+Initial operations:
+- =OpenSession=: negotiate protocol version and return a session identity.
+- =Call=: function symbol name plus typed arguments, returning a typed value
+  or structured Lisp error. Intern function names locally when dispatching.
+- =ReleaseHandles=: release session-owned references explicitly.
+- =CloseSession=: queue reference cleanup on the Emacs thread.
+
+An explicit =Intern= RPC is optional: symbol names can be represented as
+values, and =Call= already combines lookup and invocation.
+
+Values should distinguish nil, true, signed 64-bit integer, double, UTF-8
+text, unibyte bytes, symbol name, and object handle. Symbols are not strings;
+unibyte data is not UTF-8 text. Initially return unsupported/compound/live
+objects as handles. Reject out-of-range integers instead of truncating.
+
+Each request carries its session and correlation ID. Each handle carries
+an opaque ID scoped to that session; an optional kind is informational,
+not trusted type validation. Never serialize an address or =emacs_value=.
+Define limits for message sizes, arguments, handles, queued requests, and
+session inactivity. gRPC channels alone do not define session lifetime.
+
+Define transport failures separately from Emacs signals/throws. Preserve
+error symbol/tag and representable data, with a readable fallback. Call
+=non_local_exit_check= after potentially exiting API operations; extract
+and clear an exit before further normal Emacs API calls. Catch C++ exceptions
+at C callback boundaries.
+
+*** Log (2026-09-08): draft contract written, codegen + bindings validated
+
+- Toolchain installed: gRPC v1.83.1 (Release, CMake) built from source at
+  =/mnt/904353e8-.../grpc= into =/home/lesliebinbinhuang/local=. Bundled
+  protobuf 35.1, boringssl module provider (no system OpenSSL needed),
+  other-language plugins and tests disabled. User decision: install the
+  dependency prefix directly — a dependency install cannot introduce bugs
+  into our sources — so no staging prefix was used.
+- =CMakePresets.json= default preset now sets
+  =CMAKE_PREFIX_PATH=/home/lesliebinbinhuang/local=; mise configure/build
+  tasks invoke the preset so the path lives in one place.
+- Codegen wiring in =CMakeLists.txt=: =find_package(protobuf CONFIG)= BEFORE
+  =find_package(gRPC CONFIG)= (gRPC's exported targets reference
+  =protobuf::libprotobuf=/=libprotoc=); explicit protoc + grpc_cpp_plugin
+  custom commands into =build/generated/= (protoc does not create its own
+  output dir); =rpc_bridge_proto= static lib; =tests/codegen_smoke.cpp=
+  executable + =add_test=.
+- Draft contract corrections found by codegen: a repeated field inside a
+  oneof is illegal in proto3, so =WithBufferResponse= carries
+  =results= (repeated) and =error= as siblings.
+- Validation: =ctest= codegen_smoke PASS (bindings compile, link, and
+  round-trip OpenSessionRequest / CallRequest with typed values / Error /
+  WithBuffer); Emacs module still loads and runs under =emacs -Q --batch=
+  (=mise check=). TODO 2 stays open: contract is a draft pending final
+  review (limits, client deadline semantics, examples, higher-level ops).
+- KNOWN FOLLOW-UP, blocking TODO 3: the installed gRPC/absl/protobuf are
+  static and were built WITHOUT position-independent code. Linking them
+  into the dlopened MODULE shared library requires rebuilding the gRPC tree
+  with =-DCMAKE_POSITION_INDEPENDENT_CODE=ON= (or using shared gRPC libs)
+  before the bridge implementation starts. Rebuild cost is the same whenever
+  it happens, so defer it until TODO 3 begins.
+
+** DONE TODO 3. Implement dispatch and object lifetime
+
+- Register explicit start, drain, and stop native functions, with an Elisp
+  adapter that creates/cancels the timer.
+- Keep persistent objects with =make_global_ref= and release them through
+  =free_global_ref= only in a valid Emacs context. Temporary local values
+  must not outlive their callback. Use a session-scoped handle table.
+- Reject wrong-session, expired, and released handles. Keeping a buffer
+  object alive does not prevent =kill-buffer=; operations must handle dead
+  buffers correctly.
+- Process queued session expiry/cleanup on the Emacs thread. Enforce quotas
+  and inactivity leases so disconnected clients do not leak indefinitely.
+- Give requests queued/running/completed/cancelled states. Cancellation
+  before execution can prevent execution; a client deadline after execution
+  begins does not roll back effects or guarantee interruption. Do not retry
+  side-effecting calls automatically.
+- Stop accepting requests before shutdown, cancel pending work, stop the
+  timer, and release references while Emacs is alive. Avoid blocking the
+  Emacs thread joining a worker that is waiting for Emacs dispatch.
+
+*** Log (2026-09-09): implementation complete; validated end-to-end
+
+- Implementation layout (all under the extension root):
+  =src/bridge.h= env-free wire types, Slot/RequestJob, SessionRegistry,
+  ServerCore (public =Impl=, private =impl_=); =src/bridge_internal.h= the
+  full Impl (queue, qspace cv, knobs, service); =src/server.cpp= gRPC service
+  + queueing/backpressure + shutdown ordering; =src/dispatch.cpp= the only
+  env-touching TU (drain, wire conversions, helper decode); =src/handles.cpp=
+  registry + =random_token=; =src/module.cpp= five registered native
+  functions (=native-start/drain/stop/running-p/last-error=); =lisp/
+  emacs-rpc-bridge.el= defcustoms + start/stop owning the drain timer.
+- Thread rules as designed: workers never touch env/Lisp; slots published by
+  the Emacs-thread drain; queue full = wait-backpressure interrupted by
+  stopping/deadline/cancel; give-up marks the slot cancelled so the drain
+  skips execution (no rollback after execution starts). Shutdown ordering
+  begin_stop -> cancel_queued -> server->Shutdown() -> join -> free refs,
+  never from a gRPC thread.
+- gRPC 1.83 reality: =ctx->deadline()= is a =system_clock= time point
+  (=max()= = none), not =gpr_timespec=.  Emacs 31 module API: no
+  =make_int64=/=extract_int64=/=extract_double=; use =make_integer=/
+  =extract_integer= (intmax_t) and =extract_float=; =type_of= answers an
+  interned symbol compared with =eq=; vector creation is funcall('vector').
+- BUG FOUND AND FIXED DURING VALIDATION: =WireError= defaulted
+  =symbol="error"=, so an unfilled job-level fatal never read as unset and
+  the Call handler discarded real per-op results in favor of an empty
+  default error. Default symbol is now =""= (unset); =wire_error_to_proto=
+  already substitutes "error" when emitting. Regression covered by the
+  harness (Call "+" returning 10).
+- Integration harness =tests/integration_test.{cpp,el}=: spawns its own
+  =emacs -Q --batch= running =emacs_bridge_server.el= (pump loop of
+  =sit-for= drives the drain timer), then drives every acceptance scenario
+  over the real socket with the generated client. 47 checks, all PASS,
+  stable across repeated runs; ctest =integration_test= 1.75 s + 120 s
+  watchdog.  Covers: version negotiation/rejection, scalar/text/symbol/
+  handle round-trips, list + buffer handles, Unicode write-back via
+  =WithBuffer=, current-buffer restore on success and in-sequence error,
+  explicit-GC retention, release-then-reuse rejection, kill-buffer not
+  prevented by a global ref (fatal, not crash), per-op error shape,
+  session isolation, >1000-call WithBuffer limit, CloseSession, and
+  shutdown with a request in flight + one queued (deterministic via an
+  =erb-busy= busy-loop op + max-per-tick 1 — =sleep-for= does not block
+  timer re-entry in batch, which let the "pending" request drain early).
+- Harness findings worth recording: (a) ASCII-only =.el= scripts loaded by
+  =load= produce unibyte string literals, so e.g. =buffer-name= of a buffer
+  created from such a literal is a legitimately unibyte string; clients
+  should treat text/unibyte payloads interchangeably by bytes. (b) The
+  first 25 checks exercised the batch Emacs default; final suite config:
+  timer period 0.02 s, max-per-tick 1 in =emacs_bridge_server.el=.
+- NOT DONE in this milestone (still open): session quotas and inactivity
+  leases/expiry ("Process queued session expiry/cleanup ... Enforce quotas
+  and inactivity leases" above) and message-size limits; these wait for
+  TODO 5's disconnect/lease acceptance work. =CloseSession= exists and
+  frees refs on the Emacs thread; the session registry is otherwise
+  unbounded by design until leases land.
+- Validation commands/versions: Emacs 31.1 (=/usr/local/bin/emacs=),
+  gRPC 1.83.1 + protobuf 35.1 from =/home/lesliebinbinhuang/local=;
+  =cmake --preset default= (build dir =build/); =cmake --build build=
+  (module =libemacs-rpc-bridge.so=); =ctest= -> codegen_smoke PASS,
+  integration_test PASS (47/47).
+- lisp adapter validated separately under =emacs -Q --batch=: 23 checks
+  PASS covering helper contracts (=--call-safely=, =--exec-with-buffer=
+  ok/error/fatal shapes, dead-buffer fatal, context restore, empty calls),
+  start/stop lifecycle, restart cycles, explicit knobs, and the live
+  timer-period :set restart.
+
+** DONE TODO 4. Make buffer context explicit
+
+*** Log (2026-09-09): implemented with TODO 3
+
+- =WithBuffer= (proto) + =emacs-rpc-bridge--exec-with-buffer= (lisp helper,
+  see its Commentary for the exact [ok|error|fatal] vector contract decoded
+  in src/dispatch.cpp) execute a bounded call sequence (<= 1000 ops) in one
+  dispatch under =save-current-buffer=.  Context is restored on success and
+  on error; a failure stops the sequence (documented decision: initially
+  yes); earlier edits are kept — contextual grouping, not a transaction; a
+  dead buffer handle yields a fatal entry before any op runs.  Verified
+  end-to-end in the TODO 3 integration harness with =get-buffer-create=,
+  =insert=, =buffer-string=, and =current-buffer=, including error-path
+  restore, and separately in the lisp batch suite (helper contract).
+
+Do not assume =Call("set-buffer", ...)= establishes persistent context for
+later RPCs. Timers, other requests, and editor activity can change context.
+
+Add an explicit =WithBuffer= operation taking a buffer handle and a bounded
+sequence of calls. Execute the sequence in one dispatch under
+=save-current-buffer=, restoring context on success and error. An Elisp
+helper invoked by the module is a suitable implementation. State whether
+individual failures stop the sequence (initially yes). Earlier edits are
+not automatically rolled back; this is contextual grouping, not a transaction.
+
+Demonstrate =get-buffer-create=, =insert=, =buffer-string=, and
+=current-buffer= using this operation. Window display changes such as
+=switch-to-buffer= are separate, deliberate editor effects.
+
+** DONE TODO 5. Demonstrate a generated client and runtime tests
+
+*** Log (2026-09-09): independent Python consumer + limits/quota/lease
+
+- Consumer project (new, separate checkout): =~/codings/emacs-rpc-py-client-test=,
+  uv-managed (pyproject + =uv sync=; CPython 3.12.11 managed by uv).  It is
+  a first independent consumer in the strongest sense: it regenerates its
+  own stubs from =proto/emacs_rpc.proto= with =grpc_tools.protoc= at import
+  time (stamp = sha256 of the proto; =ERB_EXT_ROOT= overrides the default
+  extension path), so client and server can never drift.  No Python in the
+  extension; its CMake/protoc output is unchanged.
+- Client API (package =emacs_rpc=): =ErpcClient(socket_path)= opens the
+  session and negotiates versions at construction; =call(name, *values)=
+  reads like funcall; =release(*handles)=; =with_buffer(handle)= -> a
+  BufferSession whose =call()= runs one op per WithBuffer dispatch under
+  save-current-buffer (dependencies between ops work naturally) and whose
+  =batch()= sends several ops in ONE WithBuffer RPC (server stops at the
+  first error; entries are values or LispError).  Value mapping: None/bool/
+  int (range-checked 64-bit)/float/str (text)/bytes (unibyte, <= the
+  dispatch's 2048-byte per-arg cap)/Symbol (interned locally at dispatch)/
+  Handle (opaque session-scoped).  Lisp signals raise =LispError(symbol,
+  message)=; transport failures surface as grpc.RpcError.  One client is
+  thread-safe (gRPC stub); the server serializes on the Emacs thread.
+- TODO 3 NOT-DONE items landed (all fixed at =native-start=; lisp
+  defcustoms =emacs-rpc-bridge-lease-seconds= 300 / =-max-sessions= 32 /
+  =-max-message-bytes= 0):
+  - Message-size limit: ServerBuilder.SetMaxReceiveMessageSize when the
+    knob > 0 (0 = gRPC's 4 MiB default); oversized requests are rejected by
+    the transport with RESOURCE_EXHAUSTED before touching queue or Emacs.
+  - Session quota: OpenSession -> RESOURCE_EXHAUSTED at cap (0 = unlimited;
+    two racing workers may overshoot by one — a soft quota, noted in code).
+  - Inactivity lease: every request touches the session (registry
+    =touch()=, replacing the bare exists() checks); the drain's continuous
+    timer makes =drain_once= the lease heartbeat, sweeping
+    =expire_older_than(env, lease)= (collect-under-lock then close_session,
+    freeing global refs on the Emacs thread).  A session can die between
+    enqueue and drain: dispatch_job now fails kCall/kWithBuffer of a
+    vanished session with a structured "unknown-session" error instead of
+    executing side effects for a client that owns no session.
+  - Lisp adapter: =emacs-rpc-bridge-start= now forwards six arguments
+    (socket, queue, max-per-tick, lease, sessions, message bytes) from the
+    defcustoms.  BUG FOUND AND FIXED HERE: =apply= takes the argument LIST
+    as its last argument — the first version passed the trailing 0 bare and
+    died with =(wrong-type-argument listp 0)= at every start.
+- =emacs_bridge_server.el= accepts =ERB_LEASE_SECONDS= / =ERB_MAX_SESSIONS= /
+  =ERB_MAX_MESSAGE_BYTES= env knobs (absent = defcustoms, so the C++
+  harness is unaffected); each knobbed scenario spawns its own server.
+- Validation — Python runtime acceptance suite =tests/run_all.py=
+  (=uv run python tests/run_all.py = from the consumer project), 51 checks
+  PASS, stable across three runs (~11 s each; emacs spawn per phase with
+  ready/halt/log files and timeouts):
+  1-13 functional acceptance over one default server: version negotiation,
+  =Call("+",[3,7])= -> 10, floats, multibyte concat, nil/t, symbol vs
+  string round-trips (incl. =eq= on repeated sends), buffer handle +
+  WithBuffer unicode round-trip, current-buffer restored on success AND
+  in-sequence error with earlier effects kept and the stop-on-error
+  semantics visible, post-error usability, explicit-GC retention, release
+  -> reuse fails (structured arg error + FAILED_PRECONDITION WithBuffer),
+  kill-buffer -> structured fatal not a crash, session isolation, 1001-op
+  cap, queued cancellation (deadline while an =erb-busy= op occupies the
+  Emacs thread; the cancelled op provably never ran — its buffer does not
+  exist afterwards; no rollback claimed), shutdown-with-pending (accepts
+  OK/DEADLINE/CANCELLED, emacs exits 0).
+  14-16 knobbed servers: message limit (16 KiB cap, ~200 KB arg ->
+  RESOURCE_EXHAUSTED "Received message larger than max", server usable
+  after); quota (2 -> third OpenSession RESOURCE_EXHAUSTED, CloseSession
+  frees the slot); lease (1 s idle -> FAILED_PRECONDITION "unknown
+  session"; a session calling every 0.35 s survives past the lease).
+- Wire finding re-confirmed (TODO 3 log (a)): ASCII-only results can be
+  legitimately kUnibyte in batch Emacs (=symbol-name= of an interned ASCII
+  name arrives as bytes); the client returns bytes for kUnibyte and the
+  suite compares text/unibyte by bytes.
+- Adapter sanity under =emacs -Q --batch=: knob pass-through, start/stop/
+  restart cycles, idempotent stop, all-default start — PASS.  Extension
+  suites still green after the refactor: codegen_smoke + integration_test
+  (47 checks) via =ctest --test-dir build=, 1.74 s.
+- Commands/versions: Emacs 31.1 (=/usr/local/bin/emacs=); gRPC C++ 1.83.1 +
+  protobuf 35.1 from =/home/lesliebinbinhuang/local=; uv 0.12.9 (mise shim),
+  CPython 3.12.11, grpcio/grpcio-tools 1.83.1, python protobuf 7.36.1 in
+  =~/codings/emacs-rpc-py-client-test/venv=.  Build/test commands:
+  extension =cmake --preset default && cmake --build build && ctest --test-dir build=;
+  consumer =uv sync && uv run python tests/run_all.py=.
+- NOT DONE / deferred: RegisterCallback (TODO 6); client auto-reopen after
+  lease expiry (documented: reopen explicitly); Error.tag still unset on
+  the wire; Handle.kind advisory and not populated; higher-level
+  Buffer/Window/Frame wrappers.
+
+Use a Python client generated from the same schema as a first independent
+consumer. It requires no direct Tree-sitter or Emacs C bindings.
+
+Acceptance criteria:
+- CMake configure/build succeeds; module loads in installed Emacs under
+  =-Q=; generated client connects through the local socket.
+- =Call("+", [3, 7])= returns integer 10.
+- Create a scratch buffer, obtain a handle, insert text within =WithBuffer=,
+  and read back identical Unicode text. Verify original current buffer is
+  restored, including when an operation signals an error.
+- After an error, a subsequent valid call succeeds and Emacs remains usable.
+- Retain a handle across an explicit Emacs garbage collection and use it;
+  release it and verify reuse fails. Test killed buffers and session isolation.
+- Exercise message limits, queued cancellation, disconnect/lease cleanup,
+  and shutdown with pending requests. Record the deadline behavior for a
+  running call without claiming rollback.
+- A batch integration harness must continue pumping Emacs events so timers
+  can drain requests; do not synchronously wait for the client on the Emacs
+  thread. Put timeouts on the harness to diagnose deadlocks.
+- Document exact successful commands and versions. Use isolated buffers and
+  fresh processes; no dependence on the user's active Spacemacs session.
+
+** TODO 6. Optional follow-up: remote callbacks
+
+=make_function= accepts a local C callback, not an RPC payload. A later
+=RegisterCallback= operation could create a local trampoline holding a
+remote callback ID. This requires bidirectional messaging and defined
+callback ownership, disconnect behavior, errors, cancellation, and recursion.
+
+Decide reentrancy before implementation: blocking Emacs while a remote
+callback calls back into Emacs can deadlock. Do not present arbitrary
+synchronous callbacks as part of the initial supported contract.
+
+Other later work: Ruby/Rust clients, higher-level Buffer/Window/Frame
+wrappers, event subscriptions, and integration with bytecode artifacts.
+
+** Handoff completion checklist
+
+The next agent should update TODO states here and record decisions, actual
+paths, validation commands/results, and remaining limitations. Keep feature
+lifecycle in this file. Keep usage/build documentation with the extension.
+Do not claim RPC makes Emacs multithreaded or makes the wire contract a
+complete description of Elisp function signatures.
+
+** DONE Planning asset created
+
+- Inspected the existing C module and loading helper.
+- Selected a separate CMake project at the user's requested extension root.
+- Defined initial scope, thread handoff, handle ownership, and acceptance tests.
+- Implementation, dependency installation, and deployment remain TODO.
