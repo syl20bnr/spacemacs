@@ -70,9 +70,8 @@
 (make-variable-buffer-local 'evilified-state--major-mode)
 (put 'evilified-state--major-mode 'permanent-local t)
 
-(defvar evilified-state--visual-state-keymaps nil
+(defvar-local evilified-state--visual-state-keymaps nil
   "Saved (SYMBOL LOCAL-P VALUE) bindings during an evilified visual selection.")
-(make-variable-buffer-local 'evilified-state--visual-state-keymaps)
 
 (defvar evilified-state--evil-surround-was-enabled nil
   "Used to restore evil-surround-mode when exiting evilified state.")
@@ -137,20 +136,6 @@ Otherwise, run `evil-force-normal-state'."
   (setq evilified-state--major-mode nil)
   (evil-normal-state))
 
-(defun evilified-state--clear-normal-state-keymap ()
-  "Clear the normal state keymap."
-  (setq-local evil-normal-state-map (cons 'keymap nil))
-  (evil-normalize-keymaps))
-
-(defun evilified-state--setup-visual-state-keymap ()
-  "Setup the visual state keymap."
-  (setq-local evil-visual-state-map
-              (cons 'keymap (list (cons ?a evil-outer-text-objects-map)
-                                  (cons ?i evil-inner-text-objects-map)
-                                  (cons ?o 'exchange-point-and-mark)
-                                  (cons ?y 'evil-yank)
-                                  (cons 'escape 'evil-exit-visual-state)))))
-
 (defun evilified-state--evilified-state-on-entry ()
   "Setup evilified state."
   (when (derived-mode-p 'magit-mode)
@@ -194,8 +179,17 @@ this."
           (mapcar (lambda (symbol)
                     (list symbol (local-variable-p symbol) (symbol-value symbol)))
                   '(evil-normal-state-map evil-visual-state-map)))
-    (evilified-state--setup-visual-state-keymap)
-    (evilified-state--clear-normal-state-keymap)))
+    ;; Let major-mode bindings through, while retaining motion bindings and
+    ;; the visual commands appropriate for an evilified buffer.
+    (setq-local evil-visual-state-map
+                (define-keymap
+                  "a" evil-outer-text-objects-map
+                  "i" evil-inner-text-objects-map
+                  "o" #'exchange-point-and-mark
+                  "y" #'evil-yank
+                  "<escape>" #'evil-exit-visual-state))
+    (setq-local evil-normal-state-map (make-sparse-keymap))
+    (evil-normalize-keymaps)))
 
 (defun evilified-state--visual-state-on-exit ()
   "Restore the keymap bindings saved on entering an evilified selection."
