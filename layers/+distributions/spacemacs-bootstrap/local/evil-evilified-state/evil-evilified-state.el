@@ -65,9 +65,10 @@
 (require 'evil)
 (require 'bind-map)
 
-(defvar evilified-state--normal-state-map nil
-  "Local backup of normal state keymap.")
-(make-variable-buffer-local 'evilified-state--normal-state-map)
+(defvar evilified-state--major-mode nil
+  "Major mode in which the buffer entered evilified state.")
+(make-variable-buffer-local 'evilified-state--major-mode)
+(put 'evilified-state--major-mode 'permanent-local t)
 
 (defvar evilified-state--visual-state-keymaps nil
   "Saved (SYMBOL LOCAL-P VALUE) bindings during an evilified visual selection.")
@@ -114,19 +115,26 @@ Needed to bypass keymaps set as text properties."
                         (lookup-key evilified-map (this-command-keys)))))
         (when command (setq this-command command))))))
 
+(evil-define-command evilified-state--normal-state-escape ()
+  "Return to evilified state, if the buffer was evilified in its major mode.
+Otherwise, run `evil-force-normal-state'."
+  :repeat abort
+  :suppress-operator t
+  (if (eq major-mode evilified-state--major-mode)
+      (evil-evilified-state)
+    (evil-force-normal-state)))
+
 (defun evilified-state--setup-normal-state-keymap ()
-  "Setup the normal state keymap."
-  (unless evilified-state--normal-state-map
-    (setq-local evilified-state--normal-state-map
-                (copy-keymap evil-normal-state-map)))
-  (setq-local evil-normal-state-map
-              (copy-keymap evilified-state--normal-state-map))
-  (define-key evil-normal-state-map [escape] 'evil-evilified-state))
+  "Make escape from normal state return to evilified state."
+  ;; This binding is in Evil's per-buffer Normal keymap, which Evil keeps when
+  ;; the major mode is re-run (for example, when the Org agenda is rebuilt).
+  (setq evilified-state--major-mode major-mode)
+  (evil-local-set-key 'normal [escape] #'evilified-state--normal-state-escape))
 
 (defun evilified-state--restore-normal-state-keymap ()
   "Restore the normal state keymap."
-  (setq-local evil-normal-state-map evilified-state--normal-state-map)
-  (define-key evil-normal-state-map [escape] 'evil-force-normal-state)
+  (evil-local-set-key 'normal [escape] nil)
+  (setq evilified-state--major-mode nil)
   (evil-normal-state))
 
 (defun evilified-state--clear-normal-state-keymap ()
