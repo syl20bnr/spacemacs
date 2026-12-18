@@ -210,6 +210,19 @@ this."
 (add-hook 'evil-evilified-state-entry-hook
           'evilified-state--evilified-state-on-entry)
 
+;; Rebuilding a buffer's major mode (such as an Org agenda refresh) kills its
+;; buffer-local hooks, but `evil-state' survives, so evilified state is not
+;; re-entered and these hooks are not added back.  Mark them permanent so they
+;; survive too.
+;;
+;; `evil-evilified-state-exit' removes them, but it is rarely called.  So if the
+;; buffer changes to a major mode that is not evilified, the hooks remain.  Each
+;; one checks the Evil state before doing anything, so leftover hooks are
+;; harmless.
+(put 'evilified-state--pre-command-hook 'permanent-local-hook t)
+(put 'evilified-state--visual-state-on-entry 'permanent-local-hook t)
+(put 'evilified-state--visual-state-on-exit 'permanent-local-hook t)
+
 ;;; default key bindings for all evilified buffers
 
 ;; This first one seems redundant with the `bind-map' call above, but in fact,
