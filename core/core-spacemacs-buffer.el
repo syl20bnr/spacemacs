@@ -182,6 +182,16 @@ FILE: the path to the file containing the banner."
        (insert "\n"))
      (buffer-string))))
 
+(defun spacemacs-buffer//insert-banner ()
+  "Choose a banner according to `dotspacemacs-startup-banner' and insert it."
+  (let ((banner (spacemacs-buffer//choose-banner))
+        (buffer-read-only nil))
+    (when banner
+      (spacemacs-buffer/message (format "Banner: %s" banner))
+      (if (image-type-available-p (intern (file-name-extension banner)))
+          (spacemacs-buffer//insert-image-banner banner)
+        (spacemacs-buffer//insert-ascii-banner-centered banner)))))
+
 (defun spacemacs-buffer/insert-banner-and-buttons ()
   "Choose a banner according to `dotspacemacs-startup-banner'and insert it.
 in spacemacs buffer along with quick buttons underneath.
@@ -191,15 +201,10 @@ Doge special text banner for dark themes can be reachable via `997',
 `doge-inverted' or `random*'.
 Cate special text banner can de reachable via `998', `cat' or `random*'.
 `random' ignore special banners whereas `random*' does not."
-  (let ((banner (spacemacs-buffer//choose-banner))
-        (buffer-read-only nil))
-    (when banner
-      (spacemacs-buffer/message (format "Banner: %s" banner))
-      (if (image-type-available-p (intern (file-name-extension banner)))
-          (spacemacs-buffer//insert-image-banner banner)
-        (spacemacs-buffer//insert-ascii-banner-centered banner)))
-    (spacemacs-buffer//insert-buttons)
-    (spacemacs//redisplay)))
+  (let ((buffer-read-only nil))
+    (spacemacs-buffer//insert-banner)
+    (spacemacs-buffer//insert-buttons))
+  (spacemacs//redisplay))
 
 (defun spacemacs-buffer/display-startup-note ()
   "Decide of the startup note and display it if relevant."
@@ -265,19 +270,26 @@ If ALL is non-nil then truly all banners can be selected."
   "Return the full path to banner with index INDEX."
   (concat spacemacs-banner-directory (format "%03d-banner.txt" index)))
 
+(defvar spacemacs-buffer--startup-list-line-height nil
+  "When non-nil, precomputed line count of startup lists for banner sizing.")
+
 (defun spacemacs-buffer//banner-fit-height-size ()
   "Calculate height of startup banner to fit buffer contents.
 Returns height in units of line height with a minimum of 1."
   ;; first determine number of lines occupied by startup list
   (let* ((startup-list-line-height
-          ;; the all-the-icons/nerd-icons package is not available here yet, but
-          ;; require icons for just counting the lines in the
-          ;; `dotspacemacs-startup-lists'
-          (let ((dotspacemacs-startup-buffer-show-icons nil))
-            (with-temp-buffer
-              (spacemacs-buffer//do-insert-startupify-lists)
-              (recentf-mode -1)
-              (line-number-at-pos))))
+          (or spacemacs-buffer--startup-list-line-height
+              ;; the all-the-icons/nerd-icons package is not available here yet,
+              ;; and icons are not needed just for counting lines in
+              ;; `dotspacemacs-startup-lists'
+              (let ((dotspacemacs-startup-buffer-show-icons nil)
+                    (recentf-was-on (bound-and-true-p recentf-mode)))
+                (with-temp-buffer
+                  (spacemacs-buffer//do-insert-startupify-lists)
+                  (when (and (not recentf-was-on)
+                             (bound-and-true-p recentf-mode))
+                    (recentf-mode -1))
+                  (line-number-at-pos)))))
          ;; We determine the maximum available banner height by subtracting the
          ;; number of lines in the home buffer contents (excl. logo and
          ;; startup-list), i.e. `26', and the number of lines in the startup
@@ -1494,7 +1506,8 @@ startup list.")
       (forward-line))))
 
 (defun spacemacs-buffer/insert-startup-lists ()
-  "Insert startup lists in home buffer."
+  "Insert startup lists in home buffer.
+Return the number of lines occupied by the inserted startup lists."
   (interactive)
   (with-current-buffer (get-buffer spacemacs-buffer-name)
     (let ((buffer-read-only nil))
@@ -1504,7 +1517,8 @@ startup list.")
       (save-restriction
         (narrow-to-region (point) (point))
         (spacemacs-buffer//do-insert-startupify-lists)
-        (spacemacs-buffer//center-startup-lists)))))
+        (prog1 (line-number-at-pos)
+          (spacemacs-buffer//center-startup-lists))))))
 
 (defun spacemacs-buffer/goto-link-line ()
   "Set point to the beginning of the link line."
@@ -1627,16 +1641,27 @@ If a prefix argument is given, switch to it in an other, possibly new window."
               (spacemacs-buffer//insert-version)
             (let ((inhibit-read-only t))
               (insert "\n")))
-          (spacemacs-buffer/insert-banner-and-buttons)
-          (when (bound-and-true-p spacemacs-initialized)
-            (spacemacs-buffer//notes-redisplay-current-note)
-            (when dotspacemacs-startup-lists
-              (spacemacs-buffer/insert-startup-lists))
-            (spacemacs-buffer//insert-footer)
-            (configuration-layer/display-summary)
-            (spacemacs-buffer/set-mode-line spacemacs--default-mode-line)
-            (force-mode-line-update)
-            (spacemacs-buffer-mode)))
+          (if (not (bound-and-true-p spacemacs-initialized))
+              (spacemacs-buffer/insert-banner-and-buttons)
+            (let ((banner-marker (point-marker))
+                  (startup-list-lines 1))
+              (let ((buffer-read-only nil))
+                (spacemacs-buffer//insert-buttons))
+              (spacemacs-buffer//notes-redisplay-current-note)
+              (when dotspacemacs-startup-lists
+                (setq startup-list-lines
+                      (spacemacs-buffer/insert-startup-lists)))
+              (save-excursion
+                (goto-char banner-marker)
+                (let ((spacemacs-buffer--startup-list-line-height
+                       startup-list-lines))
+                  (spacemacs-buffer//insert-banner)))
+              (set-marker banner-marker nil)
+              (spacemacs-buffer//insert-footer)
+              (configuration-layer/display-summary)
+              (spacemacs-buffer/set-mode-line spacemacs--default-mode-line)
+              (force-mode-line-update)
+              (spacemacs-buffer-mode))))
         (if save-line
             (progn (goto-char (point-min))
                    (forward-line (1- save-line))
