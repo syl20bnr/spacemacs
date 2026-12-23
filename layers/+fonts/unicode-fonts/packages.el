@@ -35,6 +35,12 @@
                (eq window-system 'ns))
       (setq unicode-fonts-skip-font-groups
             '(decorative low-quality-glyphs)))
+    ;; font-utils disables its memory cache by default on X, so on a cache miss
+    ;; `unicode-fonts-setup' probes each of the many missing candidate fonts under
+    ;; several name variants with `font-info'.  That can take over ten seconds per
+    ;; fontset on a remote X display, versus under a second with the memory cache,
+    ;; which finds the same fonts.
+    (setq font-utils-use-memory-cache t)
     (unicode-fonts//setup-fonts (selected-frame))))
 
 (defun unicode-fonts/init-ligature ()
