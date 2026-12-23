@@ -137,7 +137,7 @@ the version string chosen for COMMIT, and REVDESC is a representation
 of COMMIT.  If a tag was involve in determining the version, then TAG
 is that tag and REVDESC contains that tag and an abbreviated commit
 hash.  If TAG exactly matches COMMIT, then REVDESC is just that TAG.
-Otherwise if no tag was involved then TAG is omitted and REVDESC is
+Otherwise if no tag was involved, then TAG is omitted and REVDESC is
 an abbreviation of COMMIT."
   :type 'hook
   :options (list #'package-build-tag-version
@@ -156,7 +156,7 @@ the version string chosen for COMMIT, and REVDESC is a representation
 of COMMIT.  If a tag was involve in determining the version, then TAG
 is that tag and REVDESC contains that tag and an abbreviated commit
 hash.  If TAG exactly matches COMMIT, then REVDESC is just that TAG.
-Otherwise if no tag was involved then TAG is omitted and REVDESC is
+Otherwise if no tag was involved, then TAG is omitted and REVDESC is
 an abbreviation of COMMIT.
 
 Some of the functions that return snapshot versions, internally
@@ -595,7 +595,7 @@ should contain only a `package-build-release+{*}-version' function.
 
 The result of such a configuration is that, for packages that
 don't do releases, the release and snapshot channels provide
-the same \"0.0.0.COUNT\" snapshot.  That way, all packages are
+the same \"0.0.0.SNAPSHOT\" snapshot.  That way, all packages are
 available on the release channel, which makes that channel more
 attractive to users, which might encourage some maintainers to
 release more often, or if they have never done a release before,
