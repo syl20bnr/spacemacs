@@ -1321,36 +1321,29 @@ error recovery."
 Return non-nil if all the tests passed."
   (interactive)
   (configuration-layer/discover-layers 'refresh-index)
-  (let ((min-version "0.0"))
-    ;; dotspacemacs-version not implemented yet
-    ;; (if (version< dotspacemacs-version min-version)
-    (if nil
-        (error (format (concat "error: dotspacemacs/test-dotfile requires "
-                               "dotspacemacs-version %s")
-                       min-version))
-      (with-current-buffer (get-buffer-create dotspacemacs-test-results-buffer)
+  (with-current-buffer (get-buffer-create dotspacemacs-test-results-buffer)
+    (let (passed)
+      (let (buffer-read-only)
+        (erase-buffer)
+        (insert (format "* Running tests on [[file:%s][%s]] (v%s)\n"
+                        (dotspacemacs/location) (dotspacemacs/location) "0.0"))
+        (setq passed
+              ;; execute all tests no matter what
+              (cl-reduce (lambda (x y)
+                           (and (funcall y) x))
+                         '(dotspacemacs//test-dotspacemacs/layers
+                           dotspacemacs//test-dotspacemacs/init)
+                         :initial-value t)))
+      (when (or (not hide-buffer) (not passed))
         (unless hide-buffer
           (switch-to-buffer-other-window dotspacemacs-test-results-buffer))
         (org-mode)
         (org-indent-mode)
         (view-mode)
         (when (bound-and-true-p flyspell-mode)
-          (flyspell-mode -1))
-        (let (buffer-read-only)
-          (erase-buffer)
-          (insert (format "* Running tests on [[file:%s][%s]] (v%s)\n"
-                          (dotspacemacs/location) (dotspacemacs/location) "0.0"))
-          ;; dotspacemacs-version not implemented yet
-          ;; (insert (format "* Running tests on %s (v%s)\n"
-          ;;                 (dotspacemacs/location) dotspacemacs-version))
-          (prog1
-              ;; execute all tests no matter what
-              (cl-reduce (lambda (x y)
-                           (and (funcall y) x))
-                         '(dotspacemacs//test-dotspacemacs/layers
-                           dotspacemacs//test-dotspacemacs/init)
-                         :initial-value t)
-            (goto-char (point-min))))))))
+          (flyspell-mode -1)))
+      (goto-char (point-min))
+      passed)))
 
 (define-advice en/disable-command (:around (orig-f &rest args) write-to-dotspacemacs-instead)
   "Attempt to modify `dotspacemacs/user-config' rather than ~/.emacs.d/init.el."

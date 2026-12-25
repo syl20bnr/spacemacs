@@ -80,5 +80,38 @@
                        (replace-regexp-in-string "%" "%%"
                                                  buffer-name)))))))
 
+(ert-deftest dotspacemacs/test-dotfile-skips-org-when-hidden-and-passing ()
+  "Hidden passing dotfile tests must not load `org-mode'."
+  (let ((dotspacemacs-test-results-buffer "*dotfile-test-results-utest*")
+        (org-calls 0)
+        (indent-calls 0)
+        (init-ok t))
+    (unwind-protect
+        (cl-letf (((symbol-function 'configuration-layer/discover-layers) #'ignore)
+                  ((symbol-function 'dotspacemacs/location) (lambda () "/tmp/test.spacemacs"))
+                  ((symbol-function 'dotspacemacs//test-dotspacemacs/layers) (lambda () t))
+                  ((symbol-function 'dotspacemacs//test-dotspacemacs/init) (lambda () init-ok))
+                  ((symbol-function 'switch-to-buffer-other-window) #'ignore)
+                  ((symbol-function 'org-mode)
+                   (lambda () (setq org-calls (1+ org-calls))))
+                  ((symbol-function 'org-indent-mode)
+                   (lambda () (setq indent-calls (1+ indent-calls)))))
+          ;; Hidden + passing: skips org-mode and org-indent-mode.
+          (should (dotspacemacs/test-dotfile t))
+          (should (= 0 org-calls))
+          (should (= 0 indent-calls))
+          ;; Hidden + failing: enables org-mode so caller can display results.
+          (setq init-ok nil)
+          (should-not (dotspacemacs/test-dotfile t))
+          (should (= 1 org-calls))
+          (should (= 1 indent-calls))
+          ;; Visible + passing: enables org-mode.
+          (setq init-ok t)
+          (should (dotspacemacs/test-dotfile nil))
+          (should (= 2 org-calls))
+          (should (= 2 indent-calls)))
+      (when (get-buffer dotspacemacs-test-results-buffer)
+        (kill-buffer dotspacemacs-test-results-buffer)))))
+
 (provide 'core-dotspacemacs-utest)
 ;;; core-dotspacemacs-utest.el ends here
