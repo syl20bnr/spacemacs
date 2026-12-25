@@ -38,20 +38,40 @@
 ;; The first unreserved key will be used.
 ;; There is an exception for g, which will be directly
 ;; bound to C-G, since G and C-g (latest being an important escape key in Emacs)
-;; are already being used. Also, move SPC -> ', / -> \, and : -> |
+;; are already being used.  Also, move SPC -> ', / -> \, and : -> |
+
+;; Evilified state is for buffers that are mostly single-key commands, such as
+;; the Org agenda, Dired and package menus.  Entering evilified state also
+;; sets up the buffer so the mode's keys keep working, including during short
+;; trips into other Evil states:
+
+;; - Visual: Visual state also enables Normal state's keymap, and Evil's
+;;   keymaps take precedence over the major mode's.  For a selection started
+;;   from evilified state, Normal's keymap is emptied and Visual's is cut
+;;   down to a few commands, while motions still come from Motion state.
+;;   Both keymaps are restored exactly when the selection ends.
+;; - Normal: <escape> returns to evilified state.
+;; - Single keys on text whose `keymap' property has an evilified submap are
+;;   redirected to that submap.
+;; - `evil-surround-mode' is turned off in the buffer.
+
+;; Evilified state is meant to be a buffer's only Evil state, apart from
+;; short trips to Visual or Normal state, so `evil-evilified-state-exit-hook'
+;; does not call `evil-evilified-state-exit'.  Code that enters evilified
+;; state in other buffers (such as edebug support) calls it when done.
 
 ;;; Code:
 
 (require 'evil)
 (require 'bind-map)
 
-(defvar evilified-state--normal-state-map nil
-  "Local backup of normal state keymap.")
-(make-variable-buffer-local 'evilified-state--normal-state-map)
+(defvar evilified-state--major-mode nil
+  "Major mode in which the buffer entered evilified state.")
+(make-variable-buffer-local 'evilified-state--major-mode)
+(put 'evilified-state--major-mode 'permanent-local t)
 
-(defvar evilified-state--visual-state-map nil
-  "Local backup of visual state keymap.")
-(make-variable-buffer-local 'evilified-state--visual-state-map)
+(defvar-local evilified-state--visual-state-keymaps nil
+  "Saved (SYMBOL LOCAL-P VALUE) bindings during an evilified visual selection.")
 
 (defvar evilified-state--evil-surround-was-enabled nil
   "Used to restore evil-surround-mode when exiting evilified state.")
@@ -94,41 +114,27 @@ Needed to bypass keymaps set as text properties."
                         (lookup-key evilified-map (this-command-keys)))))
         (when command (setq this-command command))))))
 
+(evil-define-command evilified-state--normal-state-escape ()
+  "Return to evilified state, if the buffer was evilified in its major mode.
+Otherwise, run `evil-force-normal-state'."
+  :repeat abort
+  :suppress-operator t
+  (if (eq major-mode evilified-state--major-mode)
+      (evil-evilified-state)
+    (evil-force-normal-state)))
+
 (defun evilified-state--setup-normal-state-keymap ()
-  "Setup the normal state keymap."
-  (unless evilified-state--normal-state-map
-    (setq-local evilified-state--normal-state-map
-                (copy-keymap evil-normal-state-map)))
-  (setq-local evil-normal-state-map
-              (copy-keymap evilified-state--normal-state-map))
-  (define-key evil-normal-state-map [escape] 'evil-evilified-state))
+  "Make escape from normal state return to evilified state."
+  ;; This binding is in Evil's per-buffer Normal keymap, which Evil keeps when
+  ;; the major mode is re-run (for example, when the Org agenda is rebuilt).
+  (setq evilified-state--major-mode major-mode)
+  (evil-local-set-key 'normal [escape] #'evilified-state--normal-state-escape))
 
 (defun evilified-state--restore-normal-state-keymap ()
   "Restore the normal state keymap."
-  (setq-local evil-normal-state-map evilified-state--normal-state-map)
-  (define-key evil-normal-state-map [escape] 'evil-force-normal-state)
+  (evil-local-set-key 'normal [escape] nil)
+  (setq evilified-state--major-mode nil)
   (evil-normal-state))
-
-(defun evilified-state--clear-normal-state-keymap ()
-  "Clear the normal state keymap."
-  (setq-local evil-normal-state-map (cons 'keymap nil))
-  (evil-normalize-keymaps))
-
-(defun evilified-state--setup-visual-state-keymap ()
-  "Setup the visual state keymap."
-  (unless evilified-state--visual-state-map
-    (setq-local evilified-state--visual-state-map
-                (copy-keymap evil-visual-state-map)))
-  (setq-local evil-visual-state-map
-              (cons 'keymap (list (cons ?a evil-outer-text-objects-map)
-                                  (cons ?i evil-inner-text-objects-map)
-                                  (cons ?o 'exchange-point-and-mark)
-                                  (cons ?y 'evil-yank)
-                                  (cons 'escape 'evil-exit-visual-state)))))
-
-(defun evilified-state--restore-visual-state-keymap ()
-  "Restore the visual state keymap."
-  (setq-local evil-visual-state-map evilified-state--visual-state-map))
 
 (defun evilified-state--evilified-state-on-entry ()
   "Setup evilified state."
@@ -142,7 +148,6 @@ Needed to bypass keymaps set as text properties."
     (make-local-variable 'evil-surround-mode)
     (evil-surround-mode -1))
   (evilified-state--setup-normal-state-keymap)
-  (evilified-state--setup-visual-state-keymap)
   (add-hook 'pre-command-hook 'evilified-state--pre-command-hook nil 'local)
   (add-hook 'evil-visual-state-entry-hook
             'evilified-state--visual-state-on-entry nil 'local)
@@ -150,12 +155,15 @@ Needed to bypass keymaps set as text properties."
             'evilified-state--visual-state-on-exit nil 'local))
 
 (defun evilified-state--evilified-state-on-exit ()
-  "Restore evil normal and visual states."
+  "Undo evilified state's buffer setup, and switch to Normal state.
+Leaving evilified state does not automatically run this; see the Commentary.
+Only code that enters evilified state temporarily, such as edebug support, calls
+this."
   (when evilified-state--evil-surround-was-enabled
     (evil-surround-mode 1)
     (setq evilified-state--evil-surround-was-enabled nil))
+  (evilified-state--visual-state-on-exit)
   (evilified-state--restore-normal-state-keymap)
-  (evilified-state--restore-visual-state-keymap)
   (remove-hook 'pre-command-hook 'evilified-state--pre-command-hook 'local)
   (remove-hook 'evil-visual-state-entry-hook
                'evilified-state--visual-state-on-entry 'local)
@@ -165,18 +173,49 @@ Needed to bypass keymaps set as text properties."
 (defalias 'evil-evilified-state-exit 'evilified-state--evilified-state-on-exit)
 
 (defun evilified-state--visual-state-on-entry ()
-  "Setup visual state."
-  ;; we need to clear temporarily the normal state keymap in order to reach
-  ;; the mode keymap
+  "Use restricted keymaps for a selection entered from evilified state."
   (when (eq 'evilified evil-previous-state)
-    (evilified-state--clear-normal-state-keymap)))
+    (setq evilified-state--visual-state-keymaps
+          (mapcar (lambda (symbol)
+                    (list symbol (local-variable-p symbol) (symbol-value symbol)))
+                  '(evil-normal-state-map evil-visual-state-map)))
+    ;; Let major-mode bindings through, while retaining motion bindings and
+    ;; the visual commands appropriate for an evilified buffer.
+    (setq-local evil-visual-state-map
+                (define-keymap
+                  "a" evil-outer-text-objects-map
+                  "i" evil-inner-text-objects-map
+                  "o" #'exchange-point-and-mark
+                  "y" #'evil-yank
+                  "<escape>" #'evil-exit-visual-state))
+    (setq-local evil-normal-state-map (make-sparse-keymap))
+    (evil-normalize-keymaps)))
 
 (defun evilified-state--visual-state-on-exit ()
-  "Clean visual state"
-  (evilified-state--restore-visual-state-keymap))
+  "Restore the keymap bindings saved on entering an evilified selection."
+  (when evilified-state--visual-state-keymaps
+    (dolist (binding evilified-state--visual-state-keymaps)
+      (pcase-let ((`(,symbol ,local-p ,value) binding))
+        (if local-p
+            (set (make-local-variable symbol) value)
+          (kill-local-variable symbol))))
+    (setq evilified-state--visual-state-keymaps nil)))
 
 (add-hook 'evil-evilified-state-entry-hook
           'evilified-state--evilified-state-on-entry)
+
+;; Rebuilding a buffer's major mode (such as an Org agenda refresh) kills its
+;; buffer-local hooks, but `evil-state' survives, so evilified state is not
+;; re-entered and these hooks are not added back.  Mark them permanent so they
+;; survive too.
+;;
+;; `evil-evilified-state-exit' removes them, but it is rarely called.  So if the
+;; buffer changes to a major mode that is not evilified, the hooks remain.  Each
+;; one checks the Evil state before doing anything, so leftover hooks are
+;; harmless.
+(put 'evilified-state--pre-command-hook 'permanent-local-hook t)
+(put 'evilified-state--visual-state-on-entry 'permanent-local-hook t)
+(put 'evilified-state--visual-state-on-exit 'permanent-local-hook t)
 
 ;;; default key bindings for all evilified buffers
 
