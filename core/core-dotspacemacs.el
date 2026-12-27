@@ -1316,6 +1316,14 @@ error recovery."
             (dotspacemacs/location) passed-tests total-tests))
    (equal passed-tests total-tests)))
 
+(defun dotspacemacs//format-test-results ()
+  "Format the current dotfile test results buffer."
+  (org-mode)
+  (org-indent-mode)
+  (view-mode)
+  (when (bound-and-true-p flyspell-mode)
+    (flyspell-mode -1)))
+
 (defun dotspacemacs/test-dotfile (&optional hide-buffer)
   "Test settings in dotfile for correctness.
 Return non-nil if all the tests passed."
@@ -1331,11 +1339,7 @@ Return non-nil if all the tests passed."
       (with-current-buffer (get-buffer-create dotspacemacs-test-results-buffer)
         (unless hide-buffer
           (switch-to-buffer-other-window dotspacemacs-test-results-buffer))
-        (org-mode)
-        (org-indent-mode)
-        (view-mode)
-        (when (bound-and-true-p flyspell-mode)
-          (flyspell-mode -1))
+        (dotspacemacs//format-test-results)
         (let (buffer-read-only)
           (erase-buffer)
           (insert (format "* Running tests on [[file:%s][%s]] (v%s)\n"
