@@ -138,11 +138,6 @@ Otherwise, run `evil-force-normal-state'."
 
 (defun evilified-state--evilified-state-on-entry ()
   "Setup evilified state."
-  (when (derived-mode-p 'magit-mode)
-    ;; Courtesy of evil-magit package
-    ;; without this set-mark-command activates visual-state which is just
-    ;; annoying ;; and introduces possible bugs
-    (remove-hook 'activate-mark-hook 'evil-visual-activate-hook t))
   (when (bound-and-true-p evil-surround-mode)
     (setq evilified-state--evil-surround-was-enabled t)
     (make-local-variable 'evil-surround-mode)
