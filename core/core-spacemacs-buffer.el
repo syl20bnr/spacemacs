@@ -273,10 +273,13 @@ Returns height in units of line height with a minimum of 1."
           ;; the all-the-icons/nerd-icons package is not available here yet, but
           ;; require icons for just counting the lines in the
           ;; `dotspacemacs-startup-lists'
-          (let ((dotspacemacs-startup-buffer-show-icons nil))
+          (let ((dotspacemacs-startup-buffer-show-icons nil)
+                (recentf-was-on (bound-and-true-p recentf-mode)))
             (with-temp-buffer
               (spacemacs-buffer//do-insert-startupify-lists)
-              (recentf-mode -1)
+              (when (and (not recentf-was-on)
+                         (bound-and-true-p recentf-mode))
+                (recentf-mode -1))
               (line-number-at-pos))))
          ;; We determine the maximum available banner height by subtracting the
          ;; number of lines in the home buffer contents (excl. logo and

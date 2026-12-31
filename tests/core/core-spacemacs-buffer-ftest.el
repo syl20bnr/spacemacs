@@ -123,3 +123,12 @@
 ╰─ Botcaption ───────────────────────────────────────────────╯
 "
                  )))
+
+(ert-deftest test-banner-fit-height-size--leaves-recentf-alone ()
+  "Measuring a banner without recent files should never toggle Recentf."
+  (let ((dotspacemacs-startup-lists nil)
+        (spacemacs-initialized t))
+    (cl-letf (((symbol-function 'recentf-mode)
+               (lambda (&rest _) (ert-fail "Unexpected recentf-mode call"))))
+      (dolist (recentf-mode '(nil t))
+        (spacemacs-buffer//banner-fit-height-size)))))
