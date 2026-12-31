@@ -956,12 +956,12 @@ REAL-WIDTH: the real width of the line.  If the line contains an image, the size
                  "https://spacemacs.org/doc/DOCUMENTATION.html")
   (insert " ")
   (widget-create 'url-link
-                 :tag (propertize "Gitter Chat" 'face 'font-lock-keyword-face)
+                 :tag (propertize "Community Chat" 'face 'font-lock-keyword-face)
                  :help-echo
                  "Ask questions and chat with fellow users in our chat room."
                  :mouse-face 'highlight
                  :follow-link "\C-m"
-                 "https://gitter.im/syl20bnr/spacemacs")
+                 "https://matrix.to/#/#syl20bnr_spacemacs:gitter.im")
   (insert " ")
   (widget-create 'push-button
                  :help-echo "GPLv3 copying conditions."
