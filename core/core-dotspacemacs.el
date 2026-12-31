@@ -960,7 +960,7 @@ Called with `C-u C-u' skips `dotspacemacs/user-config' _and_ preliminary tests."
                                           "Calling dotfile Emacs custom settings...")
                   (run-hooks 'spacemacs-post-user-config-hook)
                   (message "Done.")))
-            (switch-to-buffer-other-window dotspacemacs-test-results-buffer)
+            (dotspacemacs//display-test-results)
             (spacemacs-buffer/warning "Some tests failed, check `%s' buffer"
                                       dotspacemacs-test-results-buffer)))))))
 
@@ -1316,8 +1316,18 @@ error recovery."
             (dotspacemacs/location) passed-tests total-tests))
    (equal passed-tests total-tests)))
 
+(defun dotspacemacs//display-test-results ()
+  "Show the dotfile test results in Org view mode."
+  (switch-to-buffer-other-window dotspacemacs-test-results-buffer)
+  (org-mode)
+  (org-indent-mode 1)
+  (view-mode 1)
+  (when (bound-and-true-p flyspell-mode)
+    (flyspell-mode -1)))
+
 (defun dotspacemacs/test-dotfile (&optional hide-buffer)
   "Test settings in dotfile for correctness.
+When HIDE-BUFFER is non-nil, leave the results undisplayed.
 Return non-nil if all the tests passed."
   (interactive)
   (configuration-layer/discover-layers 'refresh-index)
@@ -1330,12 +1340,7 @@ Return non-nil if all the tests passed."
                        min-version))
       (with-current-buffer (get-buffer-create dotspacemacs-test-results-buffer)
         (unless hide-buffer
-          (switch-to-buffer-other-window dotspacemacs-test-results-buffer))
-        (org-mode)
-        (org-indent-mode)
-        (view-mode)
-        (when (bound-and-true-p flyspell-mode)
-          (flyspell-mode -1))
+          (dotspacemacs//display-test-results))
         (let (buffer-read-only)
           (erase-buffer)
           (insert (format "* Running tests on [[file:%s][%s]] (v%s)\n"
