@@ -624,6 +624,10 @@ To prevent package from being installed or uninstalled set the variable
     (load (file-name-sans-extension package-quickstart-file) t nil nil t))
   ;; install and/or uninstall packages
   (when spacemacs-sync-packages
+    ;; `configuration-layer//prefer-built-in-p' needs the archive contents, but
+    ;; they are otherwise only read once there are packages to install.
+    (unless package-archive-contents
+      (package-read-all-archive-contents))
     (configuration-layer//delete-packages-shadowing-built-ins)
     (let ((packages
            (append
