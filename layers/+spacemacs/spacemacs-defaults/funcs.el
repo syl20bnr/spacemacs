@@ -481,10 +481,13 @@ projectile cache and updates recentf list."
   (let* ((old-filename (buffer-file-name))
          (old-short-name (file-name-nondirectory (buffer-file-name)))
          (old-dir (file-name-directory old-filename))
-         (new-name (let ((path (read-file-name "New name: " (if arg old-dir old-filename))))
-                     (if (string= (file-name-nondirectory path) "")
-                         (concat path old-short-name)
-                       path)))
+         (path (minibuffer-with-setup-hook
+                   (lambda () (goto-char (point-max)))
+                 (read-file-name "New name: " old-dir nil nil
+                                 (unless arg old-short-name))))
+         (new-name (if (string= (file-name-nondirectory path) "")
+                       (concat path old-short-name)
+                     path))
          (new-dir (file-name-directory new-name))
          (new-short-name (file-name-nondirectory new-name))
          (file-moved-p (not (string-equal new-dir old-dir)))
