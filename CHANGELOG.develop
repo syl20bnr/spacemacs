@@ -3677,6 +3677,8 @@ files (thanks to Daniel Nicolai)
 - Added Git Blame Transient State (thanks to duianto)
 - Switch default version diff tool to git-gutter (thanks to Lin Sun)
 **** Spacemacs-defaults
+- Keep the minibuffer in the parent directory when renaming a file with
+  ~SPC f R~ so subprocesses can start while the prompt is open.
 - Updated spacemacs/save-as function, see github #8974 and #14754 (thanks to
   Daniel Nicolai and Lebensterben)
 **** Spacemacs-evil
